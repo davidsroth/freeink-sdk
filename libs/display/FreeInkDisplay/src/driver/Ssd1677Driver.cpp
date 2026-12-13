@@ -355,11 +355,13 @@ static const Ssd1677Config& ssd1677PiccoConfig() {
   // YRD/OPM use external mode 3 for UI and OTP mode 2 for reading.
   static const Ssd1677Config yrd = piccoStockConfig(0x01, nullptr);
   static const Ssd1677Config depg = [] {
-    Ssd1677Config c = piccoConfig(0x01, lut_picco_depg_custom_fast, lut_picco_depg_full);
+    // Use stock 7-frame mode 3 (lut_picco_depg_fast) for snappy UI screens (~150 ms)
+    // and the split 17-frame custom LUT for crisp book reading pages.
+    Ssd1677Config c = piccoConfig(0x01, lut_picco_depg_fast, lut_picco_depg_full);
     c.piccoStockGrayscale = true;
     c.grayLut = lut_grayscale_sticky;
     c.factoryGrayLut = lut_picco_depg_image;
-    c.readerFastLut = lut_picco_depg_custom_fast;  // same drive for UI and book pages
+    c.readerFastLut = lut_picco_depg_custom_fast;
     c.textAaLut = lut_picco_depg_text;
     c.fastSeqOverride = 0xDC;                      // UI: stock mode 3 keeps the rails on
     return c;
@@ -427,7 +429,7 @@ static const Ssd1677Config& ssd1677X4ProConfig() {
 
 bool Ssd1677Driver::grayscaleWhileInverted() const {
   // DEPG's AA pass produces a visible brightness pulse on dark pages.
-  return _cfg.piccoWaveforms && _cfg.fastLut != lut_picco_depg_custom_fast;
+  return _cfg.piccoWaveforms && _cfg.readerFastLut != lut_picco_depg_custom_fast;
 }
 
 Ssd1677Driver::Ssd1677Driver(const Ssd1677Config& cfg)
@@ -965,7 +967,7 @@ void Ssd1677Driver::displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* p
       writeRam(bus, CMD_WRITE_RAM_RED, fb, _bufferSize);
     } else {
       writeRam(bus, CMD_WRITE_RAM_BW, fb, _bufferSize);
-      if (_darkBackground && _cfg.piccoWaveforms && _cfg.fastLut == lut_picco_depg_custom_fast) {
+      if (_darkBackground && _cfg.piccoWaveforms && _cfg.readerFastLut == lut_picco_depg_custom_fast) {
         // Re-drive every pixel toward its target instead of idling the black background.
         setRamArea(bus, 0, 0, _w, _h);
         bus.cmd(CMD_WRITE_RAM_RED);
@@ -1264,7 +1266,7 @@ void Ssd1677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOff, co
     selectedLut = factoryMode ? (fullFactoryLut ? _cfg.factoryGrayLut : lut_factory_quality)
                               : _cfg.grayLut;
   }
-  if (!factoryMode && lut == nullptr && _cfg.fastLut == lut_picco_depg_custom_fast &&
+  if (!factoryMode && lut == nullptr && _cfg.readerFastLut == lut_picco_depg_custom_fast &&
       selectedLut == lut_grayscale_sticky) {
     // Apply VSH1 in the final idle phase of DEPG's three gray selectors.
     unsigned char adjustedAa[110];

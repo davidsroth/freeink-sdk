@@ -45,6 +45,11 @@ class Imu {
   // error; allow for a settling transient before trusting samples.
   bool wake();
 
+  // Like wake(), but powers only the accelerometer on parts that allow turning
+  // off the gyroscope independently (e.g. QMI8658), saving ~6x power when only
+  // gravity-based orientation is needed. Falls back to wake() on other parts.
+  bool wakeAccelOnly();
+
  private:
   bool begun_ = false;
   bool sleeping_ = false;

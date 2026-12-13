@@ -45,7 +45,7 @@ class SdmmcBlockDevice : public FsBlockDeviceInterface {
 
  private:
   static constexpr size_t kSectorSize = 512;
-  static constexpr size_t kMaxTransferSectors = 8;
+  static constexpr size_t kMaxTransferSectors = 32;  // 16 KiB DMA buffer for 4-bit 40 MHz SDMMC
 
   // esp-idf's sdmmc_card_t is a typedef of an anonymous struct, so it can't be
   // forward-declared here (a `struct sdmmc_card_t;` tag is a different, conflicting

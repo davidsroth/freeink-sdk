@@ -52,6 +52,7 @@ constexpr uint8_t QMI8658_CTRL2_FS_2G = 0U << 4;
 constexpr uint8_t QMI8658_CTRL2_ODR_117HZ = 0x06;
 constexpr uint8_t QMI8658_CTRL3_FS_512DPS = 0b101U << 4;
 constexpr uint8_t QMI8658_CTRL3_ODR_117HZ = 0x06;
+constexpr uint8_t QMI8658_CTRL7_ACC_ENABLE = 0x01;
 constexpr uint8_t QMI8658_CTRL7_ACC_GYRO_ENABLE = 0x03;
 constexpr uint8_t QMI8658_CTRL7_DISABLE_ALL = 0x00;
 // LSM6DS3: ODR bits [7:4] = 0000b powers the sensor down; full-scale bits are
@@ -529,6 +530,16 @@ bool Imu::wake() {
   return false;
 }
 
+bool Imu::wakeAccelOnly() {
+  const uint8_t addr = addr_;
+  if (!begun_ || addr == 0) return false;
+  if (BoardConfig::ACTIVE.sensors.imuType == BoardConfig::ImuType::Qmi8658) {
+    return writeReg(addr, QMI8658_REG_CTRL1, QMI8658_CTRL1_BASE) &&
+           writeReg(addr, QMI8658_REG_CTRL7, QMI8658_CTRL7_ACC_ENABLE);
+  }
+  return wake();
+}
+
 }  // namespace freeink
 
 #else  // FREEINK_CAP_IMU — IMU absent.
@@ -539,6 +550,7 @@ bool Imu::hasGyroscope() const { return false; }
 bool Imu::read(Sample&) { return false; }
 bool Imu::sleep() { return false; }
 bool Imu::wake() { return false; }
+bool Imu::wakeAccelOnly() { return false; }
 }  // namespace freeink
 
 #endif  // FREEINK_CAP_IMU
