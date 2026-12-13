@@ -49,6 +49,9 @@ class Ssd2677Driver : public PanelDriver {
   void deepSleep(EpdBus& bus) override;
   void powerOffBetweenFrames(EpdBus& bus) override;
   void display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) override;
+  bool supportsAsyncDisplay() const override { return !BoardConfig::isSticky(); }
+  bool displayStart(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) override;
+  void displayFinish(EpdBus& bus, const uint8_t* fb) override;
 
   // Overlay AA with the Picco's uploaded gray LUT on both boards. Sticky also
   // uses its OTP image waveform. Picco uploads its own slot-4 waveform.
@@ -87,9 +90,10 @@ class Ssd2677Driver : public PanelDriver {
   // exclusive: clear the high bit wherever the low bit is set.
   void sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo, bool exclusive = false);
   bool ensureLsb();
+  void displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff, bool async);
   void powerOn(EpdBus& bus);
-  void powerAndRefresh(EpdBus& bus, bool turnOff);
-  void refreshWith(EpdBus& bus, const unsigned char* lut, bool turnOff);
+  void powerAndRefresh(EpdBus& bus, bool turnOff, bool async = false);
+  void refreshWith(EpdBus& bus, const unsigned char* lut, bool turnOff, bool async = false);
 
   X4ProTextAa _textAa;
   bool _readerRefresh = false;
@@ -97,6 +101,7 @@ class Ssd2677Driver : public PanelDriver {
   bool _darkBackground = false;  // facade renders inverted frames
   bool _glassUnknown = false;    // begin() ran and nothing has been painted since
   bool _needsPowerOn = true;
+  bool _pendingPowerOff = false;
   bool _needsInitialFull = true;
   uint8_t _latchedWaveform = 0;  // Sticky: OTP waveform code currently latched (0 = none)
   bool _grayPending = false;

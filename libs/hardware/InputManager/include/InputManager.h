@@ -19,7 +19,10 @@
 class InputManager {
  public:
   InputManager();
-  void begin();
+  void begin(bool deferTouch = false);
+  // Idempotent: bring up the capacitive touch controller when begin(true)
+  // deferred it (e.g. overlapping TMA525C reset with the first EPD refresh).
+  void beginTouch();
   // A4: stop touch and release the shared I2C bus after all other bus users finish.
   bool prepareForDeepSleep();
   uint8_t getState();
@@ -372,7 +375,7 @@ class InputManager {
   // Touch backend. Compiled only when FREEINK_CAP_TOUCH is set; dispatches on
   // BoardConfig::ACTIVE.touch.controller (CHSC6x, GT911, or FT5x06/FT6336).
   // Each driver's definitions exist only when its FREEINK_TOUCH_* flag is set.
-  void beginTouch();
+  bool touchBegun = false;
   uint8_t serviceTouch();  // runs the machine; returns synthesized button mask
   void updateTouchFromIrq(unsigned long now,
                           int irqRaw);  // CHSC6x I2C poll + touch-bit gate

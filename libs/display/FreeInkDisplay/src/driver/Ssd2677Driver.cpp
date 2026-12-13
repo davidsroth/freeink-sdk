@@ -195,6 +195,28 @@ void Ssd2677Driver::begin(EpdBus& bus) {
 }
 
 void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
+  displayImpl(bus, fb, prev, mode, turnOff, false);
+}
+
+bool Ssd2677Driver::displayStart(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
+  if (isSticky()) {
+    displayImpl(bus, fb, prev, mode, turnOff, false);
+    return false;
+  }
+  displayImpl(bus, fb, prev, mode, turnOff, true);
+  return true;
+}
+
+void Ssd2677Driver::displayFinish(EpdBus& bus, const uint8_t* /*fb*/) {
+  bus.waitRefreshComplete("refresh");
+  if (_pendingPowerOff) {
+    _pendingPowerOff = false;
+    powerOffBetweenFrames(bus);
+  }
+}
+
+void Ssd2677Driver::displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff,
+                                bool async) {
   (void)prev;  // unused: single-buffer host passes null; we track our own old plane
   _textAa.invalidate();
   _imageRetained = false;
@@ -217,7 +239,7 @@ void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev,
     const bool fast = mode == RefreshMode::Fast && _old != nullptr;
     latchOtpWaveform(bus, fast ? OTP_FAST_ROOM : OTP_FULL_ROOM);
     sendPacked(bus, fast ? _old : fb, fb);
-    powerAndRefresh(bus, !fast || turnOff);
+    powerAndRefresh(bus, !fast || turnOff, false);
     if (_old) memcpy(_old, fb, geometry().bufferSize);
     _needsInitialFull = false;
     return;
@@ -232,23 +254,19 @@ void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev,
   // keeps the reading waveform (reader menu, footnotes over a page).
   const bool reading = _readerRefresh || _afterReader;
   _afterReader = _readerRefresh;
-  // BOOX presents book pages and UI screen redraws with mode 2 and powers off;
-  // only small interaction updates (highlight moves) use mode 3 with the rails on.
-  // A redraw changes over 1/8 of the frame.
   const uint32_t size = geometry().bufferSize;
   const bool unknownWake = _glassUnknown && _old != nullptr;
   if (unknownWake) {
-    // First paint after begin(): the glass holds whatever was shown before
-    // (the sleep screen after a wake). Seeding old=0x00 (all black) with
-    // lut_picco_se0400_full drives incoming white pixels through a full white
-    // phase (code 01) and incoming black pixels through white->black (code 00)
-    // in ONE clean pass instead of two back-to-back full refreshes (~668 ms saved).
-    memset(_old, 0x00, size);
-    mode = RefreshMode::Full;
+    // First paint after begin(): the glass holds the sleep screen (unknown
+    // prior state). Seeding old = ~fb with the 24-frame lut_picco_se0400_fast
+    // drives every incoming white pixel for 24 full frames white (code 01) and
+    // every incoming black pixel for 24 full frames black (code 10) — stronger
+    // border erase than 15-frame full, ~110 ms faster, and no full black flash.
+    for (uint32_t i = 0; i < size; ++i) _old[i] = static_cast<uint8_t>(~fb[i]);
   }
   _glassUnknown = false;
   bool redraw = reading;
-  if (mode == RefreshMode::Fast && !redraw && _old) {
+  if (!unknownWake && mode == RefreshMode::Fast && !redraw && _old) {
     uint32_t changed = 0;
     for (uint32_t i = 0; i < size; ++i) changed += _old[i] != fb[i];
     redraw = changed > size / 8;
@@ -258,17 +276,19 @@ void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev,
   // white-to-black so old and fresh black match. In light mode only on UI redraws,
   // and only where the frame changed: re-driving static text and reader pages
   // builds up ghosts.
-  if (mode == RefreshMode::Fast && (_darkBackground || (redraw && !reading)) && _old) {
+  if (!unknownWake && mode == RefreshMode::Fast && (_darkBackground || (redraw && !reading)) && _old) {
     for (uint32_t i = 0; i < size; ++i)
       if (_darkBackground || _old[i] != fb[i]) _old[i] |= static_cast<uint8_t>(~fb[i]);
   }
   // Real old plane for every mode: old == new gives each pixel the no-change drive.
   sendPacked(bus, _old, fb);
-  // Use the fast mode 3 waveform for snappy UI screens and stock mode 2 for reading.
-  const auto* fastLut = reading ? lut_picco_se0400_fast : lut_picco_se0400_mode3;
+  const auto* chosenLut = unknownWake
+                              ? lut_picco_se0400_fast
+                              : (mode == RefreshMode::Fast ? (reading ? lut_picco_se0400_fast : lut_picco_se0400_mode3)
+                                                           : lut_picco_se0400_full);
   // Keep analog rails warm across interactive frames (saves 90 ms power-on +
   // 150 ms power-off = 240 ms per turn); main loop powers rails down on 3 s idle.
-  refreshWith(bus, mode == RefreshMode::Fast ? fastLut : lut_picco_se0400_full, turnOff);
+  refreshWith(bus, chosenLut, turnOff, async);
   if (_old) memcpy(_old, fb, size);  // new becomes old for the next frame
   _needsInitialFull = false;
 }
@@ -315,18 +335,22 @@ void Ssd2677Driver::powerOn(EpdBus& bus) {
   }
 }
 
-void Ssd2677Driver::powerAndRefresh(EpdBus& bus, bool turnOff) {
+void Ssd2677Driver::powerAndRefresh(EpdBus& bus, bool turnOff, bool async) {
   powerOn(bus);
   bus.cmd(CMD_REFRESH);
   bus.data(0x00);
+  if (async) {
+    _pendingPowerOff = turnOff;
+    return;
+  }
   bus.waitRefreshComplete("refresh");
   if (turnOff) powerOffBetweenFrames(bus);
 }
 
-void Ssd2677Driver::refreshWith(EpdBus& bus, const unsigned char* lut, bool turnOff) {
+void Ssd2677Driver::refreshWith(EpdBus& bus, const unsigned char* lut, bool turnOff, bool async) {
   bus.cmd(CMD_LUT);
   bus.data(lut, LUT_LEN);
-  powerAndRefresh(bus, turnOff);
+  powerAndRefresh(bus, turnOff, async);
 }
 
 bool Ssd2677Driver::ensureLsb() {
