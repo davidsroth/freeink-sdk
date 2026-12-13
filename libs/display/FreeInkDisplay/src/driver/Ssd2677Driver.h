@@ -70,7 +70,10 @@ class Ssd2677Driver : public PanelDriver {
     _textAa.invalidate();
     _absoluteGray = false;
     _grayPending = false;
-    if (BoardConfig::ACTIVE.board != BoardConfig::Board::Sticky) _needsInitialFull = true;
+    if (BoardConfig::ACTIVE.board != BoardConfig::Board::Sticky) {
+      _needsInitialFull = true;
+      _glassUnknown = true;
+    }
   }
   void beginGrayscale(EpdBus& bus, const uint8_t* fb, GrayscaleMode mode, RefreshMode fallback, bool turnOff) override;
   void copyGrayscaleLsb(EpdBus& bus, const uint8_t* lsb) override;
