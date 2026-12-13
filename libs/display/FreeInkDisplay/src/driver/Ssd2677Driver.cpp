@@ -236,15 +236,15 @@ void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev,
   // only small interaction updates (highlight moves) use mode 3 with the rails on.
   // A redraw changes over 1/8 of the frame.
   const uint32_t size = geometry().bufferSize;
-  if (_glassUnknown && _old) {
+  const bool unknownWake = _glassUnknown && _old != nullptr;
+  if (unknownWake) {
     // First paint after begin(): the glass holds whatever was shown before
-    // (the sleep screen after a wake), not the white the old plane is seeded
-    // with. Clean to white first, with every pixel taken as black so each one
-    // gets the white drive; the paint below then starts from white.
+    // (the sleep screen after a wake). Seeding old=0x00 (all black) with
+    // lut_picco_se0400_full drives incoming white pixels through a full white
+    // phase (code 01) and incoming black pixels through white->black (code 00)
+    // in ONE clean pass instead of two back-to-back full refreshes (~668 ms saved).
     memset(_old, 0x00, size);
-    sendPacked(bus, _old, nullptr);
-    refreshWith(bus, lut_picco_se0400_full, true);
-    memset(_old, 0xFF, size);
+    mode = RefreshMode::Full;
   }
   _glassUnknown = false;
   bool redraw = reading;
@@ -264,9 +264,11 @@ void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev,
   }
   // Real old plane for every mode: old == new gives each pixel the no-change drive.
   sendPacked(bus, _old, fb);
-  const auto* fastLut = redraw ? lut_picco_se0400_fast : lut_picco_se0400_mode3;
-  const bool keepPower = mode == RefreshMode::Fast && !redraw;
-  refreshWith(bus, mode == RefreshMode::Fast ? fastLut : lut_picco_se0400_full, !keepPower);
+  // Use the fast mode 3 waveform for snappy UI screens and stock mode 2 for reading.
+  const auto* fastLut = reading ? lut_picco_se0400_fast : lut_picco_se0400_mode3;
+  // Keep analog rails warm across interactive frames (saves 90 ms power-on +
+  // 150 ms power-off = 240 ms per turn); main loop powers rails down on 3 s idle.
+  refreshWith(bus, mode == RefreshMode::Fast ? fastLut : lut_picco_se0400_full, turnOff);
   if (_old) memcpy(_old, fb, size);  // new becomes old for the next frame
   _needsInitialFull = false;
 }

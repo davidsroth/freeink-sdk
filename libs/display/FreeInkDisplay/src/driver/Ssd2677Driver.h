@@ -37,8 +37,7 @@ class Ssd2677Driver : public PanelDriver {
   const char* controllerName() const override { return "SSD2677"; }
   uint32_t spiHz() const override;
   BusyPolarity busyPolarity() const override {
-    return BoardConfig::ACTIVE.board == BoardConfig::Board::Sticky ? BusyPolarity::ActiveLowReady
-                                                                   : BusyPolarity::ActiveLow;
+    return BusyPolarity::ActiveLowReady;
   }
   PanelGeometry geometry() const override;
 
