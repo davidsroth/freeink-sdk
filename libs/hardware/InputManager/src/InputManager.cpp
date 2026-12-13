@@ -2316,6 +2316,14 @@ uint16_t piccoCrc(const uint8_t* p, size_t n) {
 }
 }  // namespace
 
+#if FREEINK_DEVICE_PICCO && FREEINK_TOUCH_TMA525C
+// Cache probed touch contact limit across ESP32-S3 deep sleep so wake skips
+// the ~50-100 ms GET_SYSINFO I2C round-trip on every unlock.
+static constexpr uint32_t PICCO_TOUCH_RTC_MAGIC = 0x544D4135UL;
+static RTC_NOINIT_ATTR uint32_t s_piccoTouchRtcMagic;
+static RTC_NOINIT_ATTR uint8_t s_piccoTouchRtcContacts;
+#endif
+
 void InputManager::beginTma525c() {
   piccoMaxContacts = 1;
   const auto& t = BoardConfig::ACTIVE.touch;
@@ -2338,10 +2346,11 @@ void InputManager::beginTma525c() {
   }
 
   uint8_t buf[128];
-  // Drain the reset sentinel / anything queued (stock: up to 4 reads while INT is low).
+  // Drain reset sentinel / queued reports. INT is already LOW when a report is
+  // ready, so pop immediately instead of burning 100 ms per iteration.
   for (int i = 0; i < 4 && t.irq >= 0 && digitalRead(t.irq) == LOW; ++i) {
-    delay(100);
     piccoReadReport(t.i2cAddress, buf, sizeof(buf));
+    delay(2);
   }
 
   // HID descriptor read (register 0x0001): byte 2 of the reply is the mode.
@@ -2397,23 +2406,35 @@ void InputManager::beginTma525c() {
     else
       LOG_INF("INPUT", "Picco touch power-on acknowledged");
 
-    // PIP GET_SYSINFO (as documented by Linux cyttsp5): sensing data starts at
-    // byte 33; byte 50 is max_num_of_tch_per_refresh_cycle. Query the panel's
-    // configuration rather than assuming the controller family's finger limit.
-    static constexpr uint8_t sysinfo[] = {0x04, 0x00, 0x05, 0x00, 0x2F, 0x00, 0x02};
+    // PIP GET_SYSINFO (as documented by Linux cyttsp5): reuse cached contact
+    // limit from RTC_NOINIT across deep sleep wakes; probe on cold power-on.
     bool capabilityConfirmed = false;
-    Wire.beginTransmission(t.i2cAddress);
-    Wire.write(sysinfo, sizeof(sysinfo));
-    if (Wire.endTransmission() == 0) {
-      const unsigned long startedAt = millis();
-      for (uint8_t attempt = 0; attempt < 8; ++attempt) {
-        const unsigned long elapsed = millis() - startedAt;
-        if (elapsed >= 500 || !piccoWaitInt(t.irq, 500 - elapsed)) break;
-        const uint16_t len = piccoReadReport(t.i2cAddress, buf, sizeof(buf));
-        if (len >= 51 && buf[2] == 0x1F && (buf[4] & 0x7F) == 0x02 && buf[50] > 0 && buf[50] <= 31) {
-          piccoMaxContacts = buf[50];
-          capabilityConfirmed = true;
-          break;
+#if FREEINK_DEVICE_PICCO
+    if (s_piccoTouchRtcMagic == PICCO_TOUCH_RTC_MAGIC && s_piccoTouchRtcContacts > 0 &&
+        s_piccoTouchRtcContacts <= 31) {
+      piccoMaxContacts = s_piccoTouchRtcContacts;
+      capabilityConfirmed = true;
+    }
+#endif
+    if (!capabilityConfirmed) {
+      static constexpr uint8_t sysinfo[] = {0x04, 0x00, 0x05, 0x00, 0x2F, 0x00, 0x02};
+      Wire.beginTransmission(t.i2cAddress);
+      Wire.write(sysinfo, sizeof(sysinfo));
+      if (Wire.endTransmission() == 0) {
+        const unsigned long startedAt = millis();
+        for (uint8_t attempt = 0; attempt < 8; ++attempt) {
+          const unsigned long elapsed = millis() - startedAt;
+          if (elapsed >= 500 || !piccoWaitInt(t.irq, 500 - elapsed)) break;
+          const uint16_t len = piccoReadReport(t.i2cAddress, buf, sizeof(buf));
+          if (len >= 51 && buf[2] == 0x1F && (buf[4] & 0x7F) == 0x02 && buf[50] > 0 && buf[50] <= 31) {
+            piccoMaxContacts = buf[50];
+            capabilityConfirmed = true;
+#if FREEINK_DEVICE_PICCO
+            s_piccoTouchRtcMagic = PICCO_TOUCH_RTC_MAGIC;
+            s_piccoTouchRtcContacts = piccoMaxContacts;
+#endif
+            break;
+          }
         }
       }
     }

@@ -318,10 +318,29 @@ const char* piccoPanelName() {
   return panel < sizeof(names) / sizeof(names[0]) ? names[panel] : nullptr;
 }
 
+#if defined(ARDUINO)
+static constexpr uint32_t PICCO_PANEL_RTC_MAGIC = 0x50494330UL;
+static RTC_NOINIT_ATTR uint32_t s_piccoPanelRtcMagic;
+static RTC_NOINIT_ATTR uint8_t s_piccoPanelRtcVariant;
+#endif
+
 uint8_t piccoProbePanel() {
   static bool probed = false;
   if (probed) return BoardConfig::ACTIVE.displayControllerVariant;
   probed = true;
+#if defined(ARDUINO)
+  // Reuse cached panel variant across deep sleep wakes (saves 50-100 ms of
+  // 3-wire bit-bang reset+ID probing on every unlock). Cold boot probes fresh.
+  if (esp_reset_reason() == ESP_RST_DEEPSLEEP && s_piccoPanelRtcMagic == PICCO_PANEL_RTC_MAGIC &&
+      s_piccoPanelRtcVariant >= PiccoYrd0426 && s_piccoPanelRtcVariant <= PiccoSe0400nqw47) {
+    BoardConfig::ACTIVE.displayControllerVariant = s_piccoPanelRtcVariant;
+    if (Serial) {
+      const char* name = piccoPanelName();
+      Serial.printf("[%lu] [EPD] Picco panel %s (RTC cached)\n", millis(), name ? name : "unknown");
+    }
+    return s_piccoPanelRtcVariant;
+  }
+#endif
   uint8_t id[10] = {};
   epdReadId3Wire(0x2E, id, 10, 10, 40);
   uint8_t panel = piccoClassify(id);
@@ -334,6 +353,12 @@ uint8_t piccoProbePanel() {
     if (Serial) Serial.printf("[%lu] [EPD] Picco CMD 0x70 reply %02X %02X %02X\n", millis(), rev[0], rev[1], rev[2]);
   }
   BoardConfig::ACTIVE.displayControllerVariant = panel;
+#if defined(ARDUINO)
+  if (panel >= PiccoYrd0426 && panel <= PiccoSe0400nqw47) {
+    s_piccoPanelRtcMagic = PICCO_PANEL_RTC_MAGIC;
+    s_piccoPanelRtcVariant = panel;
+  }
+#endif
   if (Serial) {
     const char* name = piccoPanelName();
     Serial.printf("[%lu] [EPD] Picco panel %s, ID %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X\n", millis(),
