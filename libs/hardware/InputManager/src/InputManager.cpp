@@ -172,7 +172,19 @@ void InputManager::begin(const bool deferTouch) {
   if (BoardConfig::ACTIVE.input.power >= 0) {
     pinMode(BoardConfig::ACTIVE.input.power, BoardConfig::ACTIVE.input.powerActiveHigh ? INPUT_PULLDOWN : INPUT_PULLUP);
   }
-  if (!deferTouch) beginTouch();
+  if (!deferTouch) {
+    beginTouch();
+  } else {
+#if FREEINK_CAP_TOUCH
+    // Bring up the shared I2C bus immediately (<0.5 ms) so BatteryMonitor /
+    // SGM41562 / IMU / RTC never hit ESP_ERR_INVALID_STATE before beginTouch().
+    const auto& t = BoardConfig::ACTIVE.touch;
+    if (t.sda >= 0 && t.scl >= 0) {
+      Wire.begin(t.sda, t.scl, 400000);
+      Wire.setTimeOut(10);
+    }
+#endif
+  }
 }
 
 int InputManager::getButtonFromADC(const int adcValue, const int ranges[], const int numButtons) {

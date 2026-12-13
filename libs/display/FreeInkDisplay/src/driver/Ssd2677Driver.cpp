@@ -132,13 +132,21 @@ PanelGeometry Ssd2677Driver::geometry() const {
 }
 
 void Ssd2677Driver::initPanel(EpdBus& bus) {
+  const int8_t rst = bus.pins().rst;
   if (isSticky()) {
     // Stock reset: RST low 20 ms, then 10 ms before talking to the panel.
-    const int8_t rst = bus.pins().rst;
     digitalWrite(rst, LOW);
     delay(20);
     digitalWrite(rst, HIGH);
     delay(10);
+  } else if (rst >= 0) {
+    // Tight Picco SSD2677 reset (12 ms vs 30 ms generic bus.reset()).
+    digitalWrite(rst, HIGH);
+    delay(2);
+    digitalWrite(rst, LOW);
+    delay(5);
+    digitalWrite(rst, HIGH);
+    delay(5);
   } else {
     bus.reset();
   }
@@ -156,6 +164,7 @@ void Ssd2677Driver::initPanel(EpdBus& bus) {
   // wait for init tables without a per-command wait on their last entry.
   if (!list[count - 1].waitBusy) bus.waitBusy(" SSD2677 init");
   _needsPowerOn = true;
+  _powerOnInFlight = false;
   _latchedWaveform = 0;
   _imageRetained = false;
 }
@@ -192,6 +201,13 @@ void Ssd2677Driver::begin(EpdBus& bus) {
   const uint32_t size = geometry().bufferSize;
   if (!_old) _old = static_cast<uint8_t*>(heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
   if (_old) memset(_old, 0xFF, size);
+  // Start the ~91 ms charge-pump ramp asynchronously so it completes in parallel
+  // while the host mounts SDMMC and loads settings/book state.
+  if (!isSticky()) {
+    bus.cmd(CMD_POWER_ON);
+    _needsPowerOn = false;
+    _powerOnInFlight = true;
+  }
 }
 
 void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
@@ -283,7 +299,7 @@ void Ssd2677Driver::displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* p
   // Real old plane for every mode: old == new gives each pixel the no-change drive.
   sendPacked(bus, _old, fb);
   const auto* chosenLut = unknownWake
-                              ? lut_picco_se0400_fast
+                              ? lut_picco_se0400_wake
                               : (mode == RefreshMode::Fast ? (reading ? lut_picco_se0400_fast : lut_picco_se0400_mode3)
                                                            : lut_picco_se0400_full);
   // Keep analog rails warm across interactive frames (saves 90 ms power-on +
@@ -294,8 +310,14 @@ void Ssd2677Driver::displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* p
 }
 
 void Ssd2677Driver::sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo, bool exclusive) {
+  // If CMD_POWER_ON was kicked off early in begin(), ensure the charge pump
+  // has settled before driving SPI data (usually already HIGH = 0 ms wait).
+  if (_powerOnInFlight) {
+    bus.waitBusy(" SSD2677 power on");
+    _powerOnInFlight = false;
+  }
   const PanelGeometry g = geometry();
-  static uint8_t chunk[1024];
+  static uint8_t chunk[4096];
   // The Sticky panel scans rows bottom-to-top relative to the framebuffer
   // (stock mirrors in software); the Picco takes them in order.
   const bool reversed = isSticky();
@@ -320,6 +342,10 @@ void Ssd2677Driver::sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo
 }
 
 void Ssd2677Driver::powerOffBetweenFrames(EpdBus& bus) {
+  if (_powerOnInFlight) {
+    bus.waitBusy(" SSD2677 power on");
+    _powerOnInFlight = false;
+  }
   if (_needsPowerOn) return;
   bus.cmd(CMD_POWER_OFF);
   bus.data(0x00);
@@ -328,6 +354,10 @@ void Ssd2677Driver::powerOffBetweenFrames(EpdBus& bus) {
 }
 
 void Ssd2677Driver::powerOn(EpdBus& bus) {
+  if (_powerOnInFlight) {
+    bus.waitBusy(" SSD2677 power on");
+    _powerOnInFlight = false;
+  }
   if (_needsPowerOn) {
     bus.cmd(CMD_POWER_ON);
     bus.waitBusy(" SSD2677 power on");

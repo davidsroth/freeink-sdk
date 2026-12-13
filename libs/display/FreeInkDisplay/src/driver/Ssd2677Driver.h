@@ -101,6 +101,7 @@ class Ssd2677Driver : public PanelDriver {
   bool _darkBackground = false;  // facade renders inverted frames
   bool _glassUnknown = false;    // begin() ran and nothing has been painted since
   bool _needsPowerOn = true;
+  bool _powerOnInFlight = false;
   bool _pendingPowerOff = false;
   bool _needsInitialFull = true;
   uint8_t _latchedWaveform = 0;  // Sticky: OTP waveform code currently latched (0 = none)

@@ -1834,7 +1834,7 @@ constexpr BoardProfile PICCO = {
     // BUSY=0x0F, SCLK=0x30, SDA=0x2F). Retail firmware bit-bangs these; the SDK
     // drives HW-SPI on the same pins via the GPIO matrix.
     {48, 47, 18, 17, 16, 15, PIN_UNASSIGNED},
-    26666666,  // displaySpiHz: 80 MHz / 3 (up from 20 MHz stock) for faster EPD RAM push
+    40000000,  // displaySpiHz: 80 MHz / 2 for fastest SSD2677/SSD1677 RAM push
     // SD is 4-bit SDMMC (sdmmc field below); these SPI pins are unused. powerEnable =
     // GPIO0, an ACTIVE-LOW peripheral rail: stock's power-manager begin (FUN_420094f4)
     // drives it LOW at boot, and its deep-sleep path drives it HIGH (FUN_4200953c).
