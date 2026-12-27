@@ -298,10 +298,16 @@ void Ssd2677Driver::displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* p
   }
   // Real old plane for every mode: old == new gives each pixel the no-change drive.
   sendPacked(bus, _old, fb);
-  const auto* chosenLut = unknownWake
-                              ? lut_picco_se0400_wake
-                              : (mode == RefreshMode::Fast ? (reading ? lut_picco_se0400_fast : lut_picco_se0400_wake)
-                                                           : lut_picco_se0400_full);
+  // Full-screen UI transitions (`redraw == true`) use the 22-frame ghost-free wake
+  // waveform so old menus/Home text never ghost; tiny incremental UI updates like
+  // keyboard keystrokes (`!redraw && !reading`, < 12.5% pixels changed) use the
+  // snappy 10-frame mode3 waveform (~115 ms) for responsive typing.
+  const auto* chosenLut =
+      unknownWake
+          ? lut_picco_se0400_wake
+          : (mode == RefreshMode::Fast
+                 ? (reading ? lut_picco_se0400_fast : (redraw ? lut_picco_se0400_wake : lut_picco_se0400_mode3))
+                 : lut_picco_se0400_full);
   // Keep analog rails warm across interactive frames (saves 90 ms power-on +
   // 150 ms power-off = 240 ms per turn); main loop powers rails down on 3 s idle.
   refreshWith(bus, chosenLut, turnOff, async);
