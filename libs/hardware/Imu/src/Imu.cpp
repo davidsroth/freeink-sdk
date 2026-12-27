@@ -50,6 +50,7 @@ constexpr uint8_t QMI8658_CTRL1_SENSOR_DISABLE = 1U << 0;
 constexpr uint8_t QMI8658_CTRL1_BASE = QMI8658_CTRL1_AUTO_INC;
 constexpr uint8_t QMI8658_CTRL2_FS_2G = 0U << 4;
 constexpr uint8_t QMI8658_CTRL2_ODR_117HZ = 0x06;
+constexpr uint8_t QMI8658_CTRL2_ODR_LP_21HZ = 0x0D;  // 21 Hz low-power accel (~32 uA vs ~180 uA)
 constexpr uint8_t QMI8658_CTRL3_FS_512DPS = 0b101U << 4;
 constexpr uint8_t QMI8658_CTRL3_ODR_117HZ = 0x06;
 constexpr uint8_t QMI8658_CTRL7_ACC_ENABLE = 0x01;
@@ -502,6 +503,7 @@ bool Imu::wake() {
     case BoardConfig::ImuType::Qmi8658:
       // Re-enable the internal oscillator before restarting the sensors.
       return writeReg(addr, QMI8658_REG_CTRL1, QMI8658_CTRL1_BASE) &&
+             writeReg(addr, QMI8658_REG_CTRL2, QMI8658_CTRL2_FS_2G | QMI8658_CTRL2_ODR_117HZ) &&
              writeReg(addr, QMI8658_REG_CTRL7, QMI8658_CTRL7_ACC_GYRO_ENABLE);
     case BoardConfig::ImuType::Sc7a20h:
       if (!writeReg(addr, SC7_CTRL1, SC7_100HZ)) return false;
@@ -535,6 +537,7 @@ bool Imu::wakeAccelOnly() {
   if (!begun_ || addr == 0) return false;
   if (BoardConfig::ACTIVE.sensors.imuType == BoardConfig::ImuType::Qmi8658) {
     return writeReg(addr, QMI8658_REG_CTRL1, QMI8658_CTRL1_BASE) &&
+           writeReg(addr, QMI8658_REG_CTRL2, QMI8658_CTRL2_FS_2G | QMI8658_CTRL2_ODR_LP_21HZ) &&
            writeReg(addr, QMI8658_REG_CTRL7, QMI8658_CTRL7_ACC_ENABLE);
   }
   return wake();

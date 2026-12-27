@@ -864,7 +864,11 @@ BatteryMonitor::Status BatteryMonitor::readStatus() const {
       status.chargeComplete = status.externalPower && charge == 3;
     }
     status.percentageKnown = status.millivoltsKnown;
-    if (status.percentageKnown) status.percentage = piccoPercent(status.millivolts, status.charging);
+    if (status.percentageKnown) {
+      // Once the charger IC signals CHRG_STAT == 3 (charge done), terminal
+      // voltage can relax ~40-60 mV below 4305 mV and show 95-96%; report 100%.
+      status.percentage = status.chargeComplete ? 100 : piccoPercent(status.millivolts, status.charging);
+    }
     return status;
   }
 #endif

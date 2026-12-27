@@ -300,7 +300,7 @@ void Ssd2677Driver::displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* p
   sendPacked(bus, _old, fb);
   const auto* chosenLut = unknownWake
                               ? lut_picco_se0400_wake
-                              : (mode == RefreshMode::Fast ? (reading ? lut_picco_se0400_fast : lut_picco_se0400_mode3)
+                              : (mode == RefreshMode::Fast ? (reading ? lut_picco_se0400_fast : lut_picco_se0400_wake)
                                                            : lut_picco_se0400_full);
   // Keep analog rails warm across interactive frames (saves 90 ms power-on +
   // 150 ms power-off = 240 ms per turn); main loop powers rails down on 3 s idle.
