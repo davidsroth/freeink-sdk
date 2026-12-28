@@ -37,7 +37,8 @@ class Ssd2677Driver : public PanelDriver {
   const char* controllerName() const override { return "SSD2677"; }
   uint32_t spiHz() const override;
   BusyPolarity busyPolarity() const override {
-    return BusyPolarity::ActiveLowReady;
+    return BoardConfig::ACTIVE.board == BoardConfig::Board::Sticky ? BusyPolarity::ActiveLowReady
+                                                                   : BusyPolarity::ActiveLow;
   }
   PanelGeometry geometry() const override;
 
@@ -47,11 +48,9 @@ class Ssd2677Driver : public PanelDriver {
   bool grayscaleWhileInverted() const override { return BoardConfig::ACTIVE.board != BoardConfig::Board::Sticky; }
   void begin(EpdBus& bus) override;
   void deepSleep(EpdBus& bus) override;
+  void imageGrayLevels(uint8_t levels[4]) const override;
   void powerOffBetweenFrames(EpdBus& bus) override;
   void display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) override;
-  bool supportsAsyncDisplay() const override { return !BoardConfig::isSticky(); }
-  bool displayStart(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) override;
-  void displayFinish(EpdBus& bus, const uint8_t* fb) override;
 
   // Overlay AA with the Picco's uploaded gray LUT on both boards. Sticky also
   // uses its OTP image waveform. Picco uploads its own slot-4 waveform.
@@ -70,10 +69,7 @@ class Ssd2677Driver : public PanelDriver {
     _textAa.invalidate();
     _absoluteGray = false;
     _grayPending = false;
-    if (BoardConfig::ACTIVE.board != BoardConfig::Board::Sticky) {
-      _needsInitialFull = true;
-      _glassUnknown = true;
-    }
+    if (BoardConfig::ACTIVE.board != BoardConfig::Board::Sticky) _needsInitialFull = true;
   }
   void beginGrayscale(EpdBus& bus, const uint8_t* fb, GrayscaleMode mode, RefreshMode fallback, bool turnOff) override;
   void copyGrayscaleLsb(EpdBus& bus, const uint8_t* lsb) override;
@@ -93,10 +89,11 @@ class Ssd2677Driver : public PanelDriver {
   // exclusive: clear the high bit wherever the low bit is set.
   void sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo, bool exclusive = false);
   bool ensureLsb();
-  void displayImpl(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff, bool async);
-  void powerOn(EpdBus& bus);
-  void powerAndRefresh(EpdBus& bus, bool turnOff, bool async = false);
-  void refreshWith(EpdBus& bus, const unsigned char* lut, bool turnOff, bool async = false);
+  void powerOn(EpdBus& bus, bool wait = true);
+  void powerOffLater(EpdBus& bus);
+  void settlePower(EpdBus& bus);
+  void startRefresh(EpdBus& bus, const unsigned char* lut);
+  void refreshWith(EpdBus& bus, const unsigned char* lut, bool turnOff);
 
   X4ProTextAa _textAa;
   bool _readerRefresh = false;
@@ -104,8 +101,8 @@ class Ssd2677Driver : public PanelDriver {
   bool _darkBackground = false;  // facade renders inverted frames
   bool _glassUnknown = false;    // begin() ran and nothing has been painted since
   bool _needsPowerOn = true;
-  bool _powerOnInFlight = false;
-  bool _pendingPowerOff = false;
+  bool _powerSettling = false;  // a power command was sent without waiting for BUSY
+  unsigned long _powerCommandMs = 0;
   bool _needsInitialFull = true;
   uint8_t _latchedWaveform = 0;  // Sticky: OTP waveform code currently latched (0 = none)
   bool _grayPending = false;
