@@ -48,7 +48,11 @@ struct OpdsEntry {
   // Feed-inline cover art href (OPDS 2.0 `images`, OPDS 1.x image rel links);
   // the detail page's cover source when the publication has no self document.
   std::string coverHref;
+  // Lock-screen image (1-bit BMP) offered by the server with rel OPDS_GLYPH_REL.
+  std::string glyphHref;
 };
+
+inline constexpr const char* OPDS_GLYPH_REL = "http://crosspoint.reader/glyph";
 
 // Entry id marking a group's "see all" link; the UI supplies the label.
 inline constexpr const char* OPDS_SEE_ALL_ID = "opds:group-self";

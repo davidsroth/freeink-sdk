@@ -296,6 +296,8 @@ void XMLCALL OpdsParser::startElement(void* userData, const XML_Char* name, cons
             self->entryHasHref = href[0] != '\0';
             if (self->collectCurrentEntry) assignBounded(self->currentEntry.href, href, MAX_HREF_CHARS);
           }
+        } else if (self->collectCurrentEntry && rel && strcmp(rel, OPDS_GLYPH_REL) == 0) {
+          assignBounded(self->currentEntry.glyphHref, href, MAX_HREF_CHARS);
         } else if (self->collectCurrentEntry && rel && strstr(rel, "opds-spec.org/image") != nullptr) {
           // Cover art: prefer the full image; a thumbnail only fills a gap.
           if (strstr(rel, "/thumbnail") == nullptr || self->currentEntry.coverHref.empty()) {
