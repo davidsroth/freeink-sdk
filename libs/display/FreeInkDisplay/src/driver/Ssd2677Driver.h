@@ -47,6 +47,9 @@ class Ssd2677Driver : public PanelDriver {
   // BOOX 2959 runs the reader AA overlay after inverted pages too.
   bool grayscaleWhileInverted() const override { return BoardConfig::ACTIVE.board != BoardConfig::Board::Sticky; }
   void begin(EpdBus& bus) override;
+#if FREEINK_DEVICE_PICCO
+  void setGlassFrame(EpdBus& bus, const uint8_t* bw, bool inverted) override;
+#endif
   void deepSleep(EpdBus& bus) override;
   void imageGrayLevels(uint8_t levels[4]) const override;
   void powerOffBetweenFrames(EpdBus& bus) override;

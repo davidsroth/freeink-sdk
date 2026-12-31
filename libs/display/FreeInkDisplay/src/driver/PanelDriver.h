@@ -23,6 +23,12 @@
 #else
 #define FREEINK_PLUS_VIRTUAL
 #endif
+// setGlassFrame is also dispatched on the Picco.
+#if FREEINK_DEVICE_METALIO_EINK4_PLUS || FREEINK_DEVICE_PICCO
+#define FREEINK_GLASS_VIRTUAL virtual
+#else
+#define FREEINK_GLASS_VIRTUAL
+#endif
 
 namespace freeink {
 
@@ -314,7 +320,7 @@ class PanelDriver {
   // The glass shows this B/W frame (for example an image left on the panel
   // before a reboot). Drivers that track the glass level of each pixel draw
   // the next frame from it. Default: ignored.
-  FREEINK_PLUS_VIRTUAL void setGlassFrame(EpdBus& bus, const uint8_t* bw, bool inverted) {
+  FREEINK_GLASS_VIRTUAL void setGlassFrame(EpdBus& bus, const uint8_t* bw, bool inverted) {
     (void)inverted;
     (void)bus;
     (void)bw;
@@ -401,3 +407,4 @@ class PanelDriver {
 }  // namespace freeink
 
 #undef FREEINK_PLUS_VIRTUAL
+#undef FREEINK_GLASS_VIRTUAL

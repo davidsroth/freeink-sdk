@@ -250,6 +250,18 @@ void Ssd2677Driver::begin(EpdBus& bus) {
   if (_old) memset(_old, 0xFF, size);
 }
 
+#if FREEINK_DEVICE_PICCO
+void Ssd2677Driver::setGlassFrame(EpdBus& bus, const uint8_t* bw, const bool inverted) {
+  (void)bus;  // the old plane is the driver's own, sent with the next frame
+  // The panel keeps its picture through deep sleep. Told what is there, the
+  // first paint needs neither the full waveform nor the clean to white. An
+  // inverted frame is left to those.
+  if (isSticky() || !_old || !bw || inverted) return;
+  memcpy(_old, bw, geometry().bufferSize);
+  _needsInitialFull = _glassUnknown = false;
+}
+#endif
+
 void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev, RefreshMode mode, bool turnOff) {
   (void)prev;  // unused: single-buffer host passes null; we track our own old plane
   _textAa.invalidate();
